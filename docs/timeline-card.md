@@ -29,8 +29,13 @@ viewer's choice is remembered in the browser and wins over the options.
   moment a link asked for. Coming back to the view resumes live if it was live.
 - **Fits the screen**: from the camera chips to the timeline, the card sizes
   the video so it all fits in the window (cells stay 16:9; the grid gets
-  narrower when full width would be too tall). Narrow cards (phones) get one
-  compact row of controls: the ±30 s buttons and the time labels are dropped.
+  narrower when full width would be too tall; in the grid a camera a little
+  off 16:9, such as 4512x2512, fills its cell and loses under 1 % at the
+  edges, so the seams between cameras are even). Narrow cards (phones) get one
+  compact row of controls: the ±30 s buttons and the time labels are dropped,
+  and below 640 px the speed, the date and time, grid / one camera, what's
+  shown and the snapshot move into the ⋮ menu at the end of the row, so play,
+  ±10 s, previous / next event, Live, sound and fullscreen stay in it.
 
 - **Grid or one camera**: the square / grid button in the controls switches
   between the two. In the grid (2 side by side, 3-4 in 2x2, more in 3
@@ -54,6 +59,13 @@ viewer's choice is remembered in the browser and wins over the options.
   and for 15 s after a pan).
 - **Bookmark pins** on the timeline open their event when tapped, exactly like
   tapping the event in the list.
+- **Previous / next event** (the ⏮ ⏭ buttons, in the control bar and the
+  fullscreen one): plays the bookmark before or after the one playing (the
+  last one opened, while the playhead is still within 5 s of it), or else the
+  one before or after the playhead, as a tap on it in the list would. They
+  step through the events the list holds: the cameras shown and the kinds
+  chosen (not a search's results). Past the oldest or newest, the card says
+  there is none.
 - **Keyboard**: the timeline is a slider over its span. The arrow keys move the
   playhead 1 % of the span, Page Up / Down 10 %, Home / End to its ends; the
   cameras go there once the keys stop (the right end, when it is now, is
@@ -61,11 +73,18 @@ viewer's choice is remembered in the browser and wins over the options.
   button (Tab to it, Enter opens its event), and every icon button has a name
   for screen readers.
 - **Clock**: the overlay button toggles it; remembered per browser.
-- **Fullscreen**: the stage (video + a slim auto-hiding control bar) goes
-  fullscreen and asks for landscape (`screen.orientation.lock`; honoured on
-  Android / the companion app, ignored where the browser doesn't allow it).
+- **Fullscreen**: the stage (video + a slim auto-hiding control bar: play,
+  skips, previous / next event, the time, grid / one camera, snapshot) goes
+  fullscreen and asks for landscape (`screen.orientation.lock`, honoured by
+  Chrome on Android). Where that is refused, as in the HA Android app (its
+  WebView can't turn the screen), a phone (not a tablet) held upright gets the picture
+  turned a quarter instead, to be watched with the phone on its side; with
+  auto-rotate on, the screen turning with it puts the picture back, and
+  leaving fullscreen undoes it. Pinch and pan follow the fingers either way.
+  The grid keeps its cells 16:9 there too, side by side in the middle, with
+  what is left of the screen at its edges.
   On an iPhone, which has no element fullscreen, the leader's own video player
-  goes fullscreen instead.
+  goes fullscreen instead (it turns with the phone, as the system allows).
 - **Snapshot**: the camera button (in the control bar, and in the fullscreen
   one) downloads the picture on screen as a JPEG named for the camera and its
   time (`Front Door 2026-09-29 14-22-05.jpg`; live, the time it is). One camera

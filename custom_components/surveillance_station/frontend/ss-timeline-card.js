@@ -98,6 +98,11 @@ const DRIFT_JUMP = 2; // seek
 const DRIFT_NUDGE = 0.1; // speed up / slow down (at most ±20%)
 const ZOOM_MAX = 8;
 const FS_IDLE_MS = 3000; // fullscreen controls hide after this
+// A phone held upright in fullscreen that landscape was refused for (the HA
+// Android app's WebView can't turn the screen): the picture is turned instead.
+// Not a tablet: one held upright shows the picture whole across its width.
+const TURN_MEDIA = "(orientation: portrait) and (pointer: coarse) and (max-width: 600px)";
+const turnQuery = window.matchMedia?.(TURN_MEDIA);
 
 const nowS = () => Date.now() / 1000;
 // The link parameters out of the address, without a navigation.
@@ -201,7 +206,8 @@ const STYLE = `
 
   /* Layout: main column, and the event list beside it (wide) or under it (narrow). */
   .layout { display: flex; flex-direction: column; }
-  .main { min-width: 0; }
+  /* The controls fit the main column, not the card (the event list may sit beside it). */
+  .main { min-width: 0; container: main / inline-size; }
   @container (min-width: 1000px) {
     .layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; }
     .layout.noside { grid-template-columns: minmax(0, 1fr); }
@@ -240,6 +246,10 @@ const STYLE = `
   /* No camera yet (or the list failed): room for the message. */
   .stage.nocam { aspect-ratio: 16 / 9; max-height: 50vh; }
   .stage.grid { display: grid; grid-template-columns: repeat(var(--cols, 2), 1fr); gap: 2px; }
+  /* Cameras differ a little from 16:9 (4512x2512 is 1.796): in the grid each
+     fills its cell, losing under 1 % at the edges, so the seams between them
+     are all the same 2 px. One camera alone is shown whole. */
+  .stage.grid video { object-fit: cover; }
   .cell { position: relative; overflow: hidden; background: #000; touch-action: pan-y; }
   .cell.zoomed { touch-action: none; }
   .vp { position: relative; transform-origin: center center; will-change: transform; }
@@ -256,20 +266,47 @@ const STYLE = `
   .livetag { position: absolute; top: 6px; right: 6px; z-index: 3; padding: 1px 7px; border-radius: 4px; font-size: 11px;
     font-weight: 600; letter-spacing: .04em; color: #fff; background: #d93025; pointer-events: none; }
 
-  /* Fullscreen: the stage fills the screen; a control bar hides when idle. */
-  .stage:fullscreen { width: 100vw !important; height: 100vh; display: flex; align-items: center; justify-content: center; }
-  .stage.grid:fullscreen { display: grid; grid-template-rows: repeat(var(--rows, 2), 1fr); align-items: stretch; }
-  .stage:fullscreen .cell { width: 100%; height: 100%; display: flex; align-items: center; }
-  .stage:fullscreen .vp { width: 100%; height: 100%; }
-  .stage:fullscreen video { height: 100%; aspect-ratio: auto; }
+  /* Fullscreen: the stage's box fills the screen (the browser keeps a
+     fullscreen element itself from being turned), the stage fills it; a
+     control bar hides when idle. */
+  .stagebox:fullscreen { display: flex; align-items: center; justify-content: center; background: #000; }
+  /* --fw / --fh: the room the stage has, in its own axes (swapped when turned). */
+  :fullscreen > .stage { --fw: 100vw; --fh: 100vh; width: var(--fw) !important; height: var(--fh);
+    display: flex; align-items: center; justify-content: center; }
+  /* The grid keeps its cells 16:9 and sits in the middle: what is left over
+     goes to the screen's edges, not into bars between the cameras. */
+  :fullscreen > .stage.grid { display: grid; grid-template-rows: repeat(var(--rows, 2), 1fr); align-items: stretch;
+    /* (The 2 px seams kept out of the cells' 16:9.) */
+    width: min(var(--fw), (var(--fh) - 2px * (var(--rows, 2) - 1)) * 16 * var(--cols, 2) / (9 * var(--rows, 2)) + 2px * (var(--cols, 2) - 1)) !important;
+    height: min(var(--fh), (var(--fw) - 2px * (var(--cols, 2) - 1)) * 9 * var(--rows, 2) / (16 * var(--cols, 2)) + 2px * (var(--rows, 2) - 1)); }
+  :fullscreen > .stage .cell { width: 100%; height: 100%; display: flex; align-items: center; }
+  :fullscreen > .stage .vp { width: 100%; height: 100%; }
+  :fullscreen > .stage video { height: 100%; aspect-ratio: auto; }
+  /* Turned a quarter clockwise, for the phone turned anticlockwise (its usual landscape). */
+  @media ${TURN_MEDIA} {
+    .turn:fullscreen > .stage { --fw: 100vh; --fh: 100vw; position: absolute; left: 50%; top: 50%;
+      transform: translate(-50%, -50%) rotate(90deg); }
+  }
+  /* As wide as what it holds (centred with left: 50%, it would get only half
+     the stage and wrap the time onto two lines), up to the stage's width. */
   .fsbar { display: none; position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); z-index: 4;
+    width: max-content; max-width: calc(100% - 16px); box-sizing: border-box;
     gap: 4px; align-items: center; padding: 4px 8px; border-radius: 24px; background: rgba(0,0,0,.6);
     transition: opacity .3s; }
-  .stage:fullscreen .fsbar { display: flex; }
+  :fullscreen > .stage .fsbar { display: flex; }
   .stage.idle .fsbar { opacity: 0; pointer-events: none; }
   .fsbar button { color: #fff; }
   .fsbar button:hover { background: rgba(255,255,255,.15); }
-  .fsbar .fsclock { color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 6px; }
+  .fsbar .fsclock { color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; padding: 0 6px; white-space: nowrap; }
+  /* By the stage's width, which in fullscreen is the screen's, or its height
+     when turned: a phone held upright drops ±30 s, a small one tightens the rest. */
+  .stage { container: stage / inline-size; }
+  @container stage (max-width: 520px) { .fsbar .wide { display: none; } }
+  @container stage (max-width: 400px) {
+    .fsbar { gap: 0; padding: 4px; }
+    .fsbar button.icon { width: 31px; min-width: 31px; }
+    .fsbar .fsclock { padding: 0 2px; }
+  }
 
   /* Loading / error veil: the current frame (or a still of the last one)
      blurred behind a spinner or icon, a line of text and a sub-line. */
@@ -309,6 +346,21 @@ const STYLE = `
   .shows button ha-icon { --mdc-icon-size: 20px; color: var(--secondary-text-color); }
   .shows button.on ha-icon { color: var(--primary-color); }
   .shows button.on { background: transparent; }
+  /* Narrow (a phone): the tools that don't fit in one row are in the ⋮ menu. */
+  .morewrap { display: none; }
+  .jump.more { flex-direction: column; gap: 2px; padding: 6px; }
+  .more button, .more .mrow { justify-content: flex-start; border: none; border-radius: 8px; padding: 0 10px 0 6px; }
+  .more .mrow { display: flex; align-items: center; gap: 6px; min-height: 34px; }
+  .more .mrow select { margin-left: auto; }
+  .more ha-icon { color: var(--secondary-text-color); }
+  @container main (max-width: 640px) {
+    .controls .tool { display: none; }
+    .morewrap { display: inline-flex; }
+  }
+  @container main (max-width: 360px) {
+    .controls { padding: 4px; gap: 0; }
+    .controls button.icon { width: 31px; min-width: 31px; }
+  }
   @container (max-width: 520px) {
     .controls .wide { display: none; }
     .controls .live .txt { display: none; }
@@ -445,10 +497,16 @@ class Zoom {
     this._apply();
   }
 
-  // Point relative to the host's centre (the transform origin).
+  // Point relative to the host's centre (the transform origin), in the picture's axes.
   _rel(x, y) {
     const r = this.host.getBoundingClientRect();
-    return { x: x - r.left - r.width / 2, y: y - r.top - r.height / 2 };
+    return this._axes(x - r.left - r.width / 2, y - r.top - r.height / 2);
+  }
+
+  // A move on the screen in the picture's axes: turned a quarter clockwise
+  // (see .turn), the screen's down is the picture's right.
+  _axes(x, y) {
+    return turnQuery?.matches && this.host.closest(".turn:fullscreen") ? { x: y, y: -x } : { x, y };
   }
 
   _apply() {
@@ -497,8 +555,9 @@ class Zoom {
       this.ty = m.y - (g.m.y - g.ty) * k;
       this._apply();
     } else if (p.length === 1 && this.s > 1 && g.p[0]) {
-      this.tx = g.tx + (p[0].x - g.p[0].x);
-      this.ty = g.ty + (p[0].y - g.p[0].y);
+      const d = this._axes(p[0].x - g.p[0].x, p[0].y - g.p[0].y);
+      this.tx = g.tx + d.x;
+      this.ty = g.ty + d.y;
       this._apply();
     }
   }
@@ -523,7 +582,7 @@ class Zoom {
 
   _wheel(e) {
     // Only in fullscreen: elsewhere the wheel scrolls the dashboard.
-    if (!this.host.closest(".stage")?.matches(":fullscreen")) return;
+    if (!this.host.closest(".stagebox")?.matches(":fullscreen")) return;
     e.preventDefault();
     const m = this._rel(e.clientX, e.clientY);
     const s0 = this.s;
@@ -1998,6 +2057,7 @@ class SSTimelineCard extends HTMLElement {
     this._recs = [];
     this._bookmarks = [];
     this._rate = 1;
+    this._navSeq = 0; // seeks and changes of cameras, counted (see _stepEvent)
     this._tlSeq = 0;
     this._followPausedUntil = 0;
     this._shown = []; // camera ids on screen, in camera order
@@ -2033,10 +2093,10 @@ class SSTimelineCard extends HTMLElement {
     // dashboards usually rebuild their cards on reconnect (this one is then
     // disconnected by the time the timer fires); a card that stays catches up.
     this._onReconnect = () => setTimeout(() => this._reconnected(), 1000);
-    // The popovers (date/time, what's shown) close on Escape or a tap anywhere else.
+    // The popovers (date/time, what's shown, ⋮) close on Escape or a tap anywhere else.
     this._onDocDown = (e) => {
       const path = e.composedPath();
-      for (const [box, wrap] of [[this._jumpBox, "jumpwrap"], [this._showsBox, "showwrap"]])
+      for (const [box, wrap] of [[this._jumpBox, "jumpwrap"], [this._showsBox, "showwrap"], [this._moreBox, "morewrap"]])
         if (box && !box.hidden && !path.some((n) => n.classList?.contains(wrap))) box.hidden = true;
     };
   }
@@ -2247,6 +2307,9 @@ class SSTimelineCard extends HTMLElement {
     const skip = (d, i, cls = "") =>
       `<button class="icon ${cls}" data-skip="${d}" ${labelAttrs(`${d < 0 ? "Back" : "Forward"} ${Math.abs(d)} s`)}>${icon(i)}</button>`;
     // Before the cameras are known: the grid (see _buildPlayers).
+    const evStep = (d) =>
+      `<button class="icon" data-act="${d < 0 ? "ev-prev" : "ev-next"}" ${labelAttrs(d < 0 ? "Previous event" : "Next event")}>${icon(d < 0 ? "mdi:skip-previous" : "mdi:skip-next")}</button>`;
+    const speeds = SPEEDS.map((v) => `<option value="${v}">${v}×</option>`).join("");
     const solo = labelAttrs("One camera (the chips switch it)");
     const snap = labelAttrs("Save a snapshot (JPEG)");
     const events = prefs.get("events", true);
@@ -2266,7 +2329,8 @@ class SSTimelineCard extends HTMLElement {
                 <div class="stage-msg">${VEIL_HTML}</div>
                 <div class="fsbar">
                   <button class="icon" data-act="play" ${labelAttrs("Play")}>${icon("mdi:play")}</button>
-                  ${skip(-30, "mdi:rewind-30")}${skip(-10, "mdi:rewind-10")}${skip(10, "mdi:fast-forward-10")}${skip(30, "mdi:fast-forward-30")}
+                  ${skip(-30, "mdi:rewind-30", "wide")}${skip(-10, "mdi:rewind-10")}${skip(10, "mdi:fast-forward-10")}${skip(30, "mdi:fast-forward-30", "wide")}
+                  ${evStep(-1)}${evStep(1)}
                   <span class="fsclock"></span>
                   <button class="icon" data-act="solo" ${solo}>${icon("mdi:view-grid-outline")}</button>
                   <button class="icon" data-act="snap" ${snap}>${icon("mdi:camera-outline")}</button>
@@ -2278,28 +2342,37 @@ class SSTimelineCard extends HTMLElement {
             <div class="controls">
               <button class="icon" data-act="play" ${labelAttrs("Play")}>${icon("mdi:play")}</button>
               ${skip(-30, "mdi:rewind-30", "wide")}${skip(-10, "mdi:rewind-10")}${skip(10, "mdi:fast-forward-10")}${skip(30, "mdi:fast-forward-30", "wide")}
-              <select class="speed" ${labelAttrs("Playback speed")}>
-                ${SPEEDS.map((v) => `<option value="${v}">${v}×</option>`).join("")}
-              </select>
+              ${evStep(-1)}${evStep(1)}
+              <select class="speed tool" ${labelAttrs("Playback speed")}>${speeds}</select>
               <button class="live" data-act="live" ${labelAttrs("Watch live")}>${icon("mdi:access-point")}<span class="txt">Live</span></button>
               <span class="spacer"></span>
               <span class="jumpwrap">
-                <button class="icon" data-act="jump" ${labelAttrs("Go to a date and time")}>${icon("mdi:calendar-clock")}</button>
+                <button class="icon tool" data-act="jump" ${labelAttrs("Go to a date and time")}>${icon("mdi:calendar-clock")}</button>
                 <span class="jump" hidden>
                   <input type="datetime-local" step="1" class="when" aria-label="Date and time" />
                   <button data-act="go">Go</button>
                 </span>
               </span>
-              <button class="icon" data-act="solo" ${solo}>${icon("mdi:view-grid-outline")}</button>
+              <button class="icon tool" data-act="solo" ${solo}>${icon("mdi:view-grid-outline")}</button>
               <span class="showwrap">
-                <button class="icon" data-act="shows" ${labelAttrs("What's shown on the video")}>${icon("mdi:eye-outline")}</button>
+                <button class="icon tool" data-act="shows" ${labelAttrs("What's shown on the video")}>${icon("mdi:eye-outline")}</button>
                 <span class="jump shows" hidden>
                   ${SHOWS.map(([k, label]) => `<button data-show="${k}" aria-pressed="true">${icon("mdi:checkbox-marked")}<span>${label}</span></button>`).join("")}
                 </span>
               </span>
               <button class="icon" data-act="mute" ${labelAttrs("Sound")} aria-pressed="false">${icon("mdi:volume-off")}</button>
-              <button class="icon" data-act="snap" ${snap}>${icon("mdi:camera-outline")}</button>
+              <button class="icon tool" data-act="snap" ${snap}>${icon("mdi:camera-outline")}</button>
               <button class="icon" data-act="fs" ${labelAttrs("Fullscreen")}>${icon("mdi:fullscreen")}</button>
+              <span class="morewrap">
+                <button class="icon" data-act="more" ${labelAttrs("More")}>${icon("mdi:dots-vertical")}</button>
+                <span class="jump more" hidden>
+                  <label class="mrow">${icon("mdi:speedometer")}<span>Speed</span><select class="speed" aria-label="Playback speed">${speeds}</select></label>
+                  <button data-act="jump">${icon("mdi:calendar-clock")}<span>Go to a date and time</span></button>
+                  <button data-act="solo" ${solo}>${icon("mdi:view-grid-outline")}<span class="txt"></span></button>
+                  <button data-act="shows">${icon("mdi:eye-outline")}<span>What's shown on the video</span></button>
+                  <button data-act="snap">${icon("mdi:camera-outline")}<span>Save a snapshot</span></button>
+                </span>
+              </span>
             </div>
             <div class="tlbar">
               <button class="icon" data-act="pan-back" ${labelAttrs("Earlier")}>${icon("mdi:chevron-left")}</button>
@@ -2334,6 +2407,7 @@ class SSTimelineCard extends HTMLElement {
     const $ = (q) => root.querySelector(q);
     this._layoutEl = $(".layout");
     this._main = $(".main");
+    this._stagebox = $(".stagebox");
     this._stage = $(".stage");
     this._clock = $(".clock");
     this._liveTag = $(".livetag");
@@ -2366,15 +2440,19 @@ class SSTimelineCard extends HTMLElement {
     this._drawKinds();
     this._syncTools();
     this._when = $(".when");
-    this._jumpBox = $(".jump:not(.shows)");
-    this._showsBox = $(".shows");
+    this._jumpBox = $(".jumpwrap .jump");
+    this._showsBox = $(".showwrap .jump");
+    this._moreBox = $(".morewrap .jump");
 
 
     root.querySelector("ha-card").addEventListener("click", (e) => this._onClick(e));
-    $(".speed").addEventListener("change", (e) => {
-      this._rate = Number(e.target.value);
-      for (const p of this._players.values()) p.setRate(this._rate);
-    });
+    // Two speed lists, the row's and the ⋮ menu's: whichever is shown.
+    for (const sel of root.querySelectorAll(".speed"))
+      sel.addEventListener("change", (e) => {
+        this._rate = Number(e.target.value);
+        for (const other of root.querySelectorAll(".speed")) other.value = e.target.value;
+        for (const p of this._players.values()) p.setRate(this._rate);
+      });
     // Fullscreen controls reappear on any touch / mouse movement.
     this._stage.addEventListener("pointerdown", () => this._wakeFsBar());
     this._stage.addEventListener("pointermove", (e) => e.pointerType === "mouse" && this._wakeFsBar());
@@ -2435,9 +2513,11 @@ class SSTimelineCard extends HTMLElement {
     );
     this._evObserver.observe(this._evFoot);
     this._evNodes.clear(); // they belonged to the old list element
-    for (const box of [this._jumpBox, this._showsBox])
+    for (const box of [this._jumpBox, this._showsBox, this._moreBox])
       box.addEventListener("keydown", (e) => {
-        if (e.key === "Escape") box.hidden = true;
+        if (e.key !== "Escape") return;
+        box.hidden = true;
+        if (box === this._moreBox) this.shadowRoot.querySelector('[data-act="more"]').focus();
       });
 
     this._markSpan();
@@ -2537,6 +2617,8 @@ class SSTimelineCard extends HTMLElement {
       b.hidden = this._cameras.length < 2;
       setLabel(b, this._grid ? "One camera (the chips switch it)" : "Grid (the chips add and remove cameras)");
       b.querySelector("ha-icon").setAttribute("icon", this._grid ? "mdi:square-outline" : "mdi:view-grid-outline");
+      const txt = b.querySelector(".txt"); // the ⋮ menu's
+      if (txt) txt.textContent = this._grid ? "One camera" : "Grid";
     }
     return added;
   }
@@ -2588,6 +2670,7 @@ class SSTimelineCard extends HTMLElement {
   _setShown(ids, leader = this._cameraId, at = null, autoplay = null, keep = true) {
     const m = this._leader;
     if (!m) return;
+    this._navSeq++;
     const wall = at ?? m.wall();
     const playing = autoplay ?? m.intendsPlay();
     const before = [...this._shown];
@@ -2664,6 +2747,7 @@ class SSTimelineCard extends HTMLElement {
   }
 
   _seekAll(t, autoplay) {
+    this._navSeq++; // an event step still asking is overtaken
     this._endTrackKeys();
     // Leader first: followers then correct to wherever it actually lands.
     this._leader?.seek(t, autoplay);
@@ -2737,13 +2821,13 @@ class SSTimelineCard extends HTMLElement {
       b?.querySelector("ha-icon").setAttribute("icon", this._shows[k] ? "mdi:checkbox-marked" : "mdi:checkbox-blank-outline");
     }
     const all = SHOWS.every(([k]) => this._shows[k]);
-    this.shadowRoot.querySelector('[data-act="shows"] ha-icon')?.setAttribute("icon", all ? "mdi:eye-outline" : "mdi:eye-off-outline");
+    for (const i of this.shadowRoot.querySelectorAll('[data-act="shows"] ha-icon')) i.setAttribute("icon", all ? "mdi:eye-outline" : "mdi:eye-off-outline");
   }
 
   // ---- fullscreen -----------------------------------------------------------
 
   async _toggleFullscreen() {
-    const st = this._stage;
+    const st = this._stagebox;
     if (this.shadowRoot.fullscreenElement || document.fullscreenElement) {
       await document.exitFullscreen?.().catch(() => {});
       return;
@@ -2757,8 +2841,14 @@ class SSTimelineCard extends HTMLElement {
         this._videoFullscreen();
         return;
       }
-      // Landscape where the platform allows it (not all WebViews do).
-      screen.orientation?.lock?.("landscape").catch(() => {});
+      // Landscape where the platform allows it; where not (the HA Android
+      // app, most desktop browsers), a phone held upright gets the picture
+      // turned (see .turn), and turning the phone with it turns it back.
+      // (Unless fullscreen was left before the refusal came.)
+      const turn = () => this.shadowRoot.fullscreenElement === st && st.classList.add("turn");
+      const lock = screen.orientation?.lock?.("landscape");
+      if (lock) lock.catch(turn);
+      else turn();
     } else if (st.webkitRequestFullscreen) {
       st.webkitRequestFullscreen();
     } else {
@@ -2777,12 +2867,13 @@ class SSTimelineCard extends HTMLElement {
   }
 
   _fullscreenChanged() {
-    const fs = this.shadowRoot.fullscreenElement === this._stage;
+    const fs = this.shadowRoot.fullscreenElement === this._stagebox;
     if (fs === !!this._wasFs) return; // another element's fullscreen
     this._wasFs = fs;
     if (fs) this._wakeFsBar();
     else {
       screen.orientation?.unlock?.();
+      this._stagebox.classList.remove("turn");
       clearTimeout(this._idleTimer);
       this._stage.classList.remove("idle");
     }
@@ -2841,6 +2932,7 @@ class SSTimelineCard extends HTMLElement {
       ["events", { anytime: true, run: () => this._toggleEvents() }],
       ["search-close", { anytime: true, run: () => this._endSearch() }],
       ["shows", { anytime: true, run: () => this._toggleShowsBox() }],
+      ["more", { anytime: true, run: () => this._toggleMoreBox() }],
       ["retry", { anytime: true, run: (button) => this._retry(button) }],
       ["play", { run: () => this._togglePlay() }],
       ["live", { run: () => this._goTo(nowS()) }],
@@ -2850,6 +2942,8 @@ class SSTimelineCard extends HTMLElement {
       ["solo", { run: () => this._toggleGrid() }],
       ["fs", { run: () => this._toggleFullscreen() }],
       ["snap", { run: () => this._snapshot() }],
+      ["ev-prev", { run: () => this._stepEvent(-1) }],
+      ["ev-next", { run: () => this._stepEvent(1) }],
       ["pan-back", { run: () => this._pan(-0.5) }],
       ["pan-fwd", { run: () => this._pan(0.5) }],
     ]);
@@ -2859,6 +2953,8 @@ class SSTimelineCard extends HTMLElement {
     this._actions ??= this._actionHandlers();
     const action = this._actions.get(act);
     if (action && (action.anytime || this._leader)) action.run(button);
+    // A ⋮ menu item done (the date and what's shown open their own popover instead).
+    if (act !== "more" && button.closest(".more")) this._moreBox.hidden = true;
   }
 
   _toggleEvents() {
@@ -2889,11 +2985,21 @@ class SSTimelineCard extends HTMLElement {
     this._runSearch({ bookmark_id: id }, `Similar to ${what}`);
   }
 
+  /** Open one popover (closing the others), or close it again; whether it opened. */
+  _togglePopover(box) {
+    const open = box.hidden;
+    for (const b of [this._jumpBox, this._showsBox, this._moreBox]) b.hidden = true;
+    box.hidden = !open;
+    return open;
+  }
+
   _toggleShowsBox() {
-    this._jumpBox.hidden = true;
-    this._showsBox.hidden = !this._showsBox.hidden;
     // Into the list, so Escape (and the keyboard) work there straight away.
-    if (!this._showsBox.hidden) this._showsBox.querySelector("button")?.focus();
+    if (this._togglePopover(this._showsBox)) this._showsBox.querySelector("button")?.focus();
+  }
+
+  _toggleMoreBox() {
+    if (this._togglePopover(this._moreBox)) this._moreBox.querySelector("select")?.focus();
   }
 
   /** A veil's Retry: the camera list failed (no leader), or a cell's stream. */
@@ -2956,9 +3062,7 @@ class SSTimelineCard extends HTMLElement {
   }
 
   _toggleJumpBox() {
-    this._showsBox.hidden = true;
-    this._jumpBox.hidden = !this._jumpBox.hidden;
-    if (!this._jumpBox.hidden) {
+    if (this._togglePopover(this._jumpBox)) {
       this._when.value = toLocalInput(this._leader.wall());
       this._when.focus();
     }
@@ -2980,11 +3084,7 @@ class SSTimelineCard extends HTMLElement {
     const players = this._shown.map((id) => this._players.get(id)).filter(Boolean);
     const size = (p) => (p.video.readyState >= 2 && p.video.videoWidth ? { w: p.video.videoWidth, h: p.video.videoHeight } : null);
     const sizes = players.map(size);
-    const say = (text) => {
-      const warn = this.shadowRoot.querySelector(".warn");
-      warn.textContent = text;
-      setTimeout(() => warn.textContent === text && (warn.textContent = ""), 4000);
-    };
+    const say = (text) => this._say(text);
     if (!sizes.some(Boolean)) return say("There is no picture to save yet.");
     const grid = players.length > 1;
     const { width, height, tiles } = snapshotLayout(sizes, grid ? Number(this._stage.style.getPropertyValue("--cols")) || 2 : 1, grid ? 3840 : Infinity);
@@ -3023,6 +3123,13 @@ class SSTimelineCard extends HTMLElement {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+
+  /** A passing message under the video. */
+  _say(text) {
+    const warn = this.shadowRoot.querySelector(".warn");
+    warn.textContent = text;
+    setTimeout(() => warn.textContent === text && (warn.textContent = ""), 4000);
   }
 
   _toggleMute() {
@@ -3532,8 +3639,46 @@ class SSTimelineCard extends HTMLElement {
     for (const b of this._evItemsEl.querySelectorAll(".ev")) b.classList.toggle("on", ids.includes(b.dataset.sr ?? b.dataset.ev));
   }
 
+  /**
+   * The event before (-1) or after (1) the one playing, or else the playhead:
+   * of the cameras shown and the kinds chosen, as the event list (a search
+   * aside). One step at a time, each from where the last one landed.
+   */
+  async _stepEvent(dir) {
+    if (this._stepping) return;
+    const at = this._eventCursor();
+    const cursor = dir < 0 ? { before: at.start, before_id: at.id } : { after: at.start, after_id: at.id };
+    this._stepping = true;
+    const nav = this._navSeq;
+    let res;
+    try {
+      res = await this._ws({ type: "surveillance_station/bookmark_page", camera_ids: this._shown, limit: 1, ...this._kindsParam(), ...cursor });
+    } catch (e) {
+      return this._say(`Events failed: ${errText(e)}`);
+    } finally {
+      this._stepping = false;
+    }
+    // Gone from the page, or another seek or other cameras since: that wins.
+    if (!this.isConnected || nav !== this._navSeq) return;
+    const ev = res.bookmarks[0];
+    if (ev) this._jumpToEvent(ev);
+    else this._say(dir < 0 ? "No earlier event." : "No later event.");
+  }
+
+  /** Where a step starts: the bookmark played last while the playhead is still on it, else the playhead. */
+  _eventCursor() {
+    const t = this._leader.wall();
+    const ev = this._lastEvent;
+    // From 3 s before it (where it starts playing) to a little after it ends.
+    if (ev && t >= ev.start - 5 && t <= Math.max(ev.end, ev.start) + 5) return { start: ev.start, id: ev.id };
+    // Splits the events into those starting up to the playhead and those after it.
+    return { start: Math.floor(t), id: Number.MAX_SAFE_INTEGER };
+  }
+
   /** Play an event: its camera becomes the leader, from a little before it. */
   _jumpToEvent(ev) {
+    // A bookmark (not a search result, which has a key) is where the next step starts.
+    this._lastEvent = ev.key == null ? ev : null;
     this._selectCamera(ev.camera_id, ev.start - 3, true);
     // On a phone the list is below the video; bring the video back into view.
     const r = this._stage.getBoundingClientRect();

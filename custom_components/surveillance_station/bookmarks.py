@@ -9,7 +9,7 @@ the loop, and a page is then a bisect per list.
 
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from collections import Counter
 from collections.abc import Callable, Iterable
 import heapq
@@ -51,6 +51,10 @@ class _Run:
         """Where the bookmarks older than cursor (start, id) begin."""
         return 0 if cursor is None else bisect_right(self.keys, (-cursor[0], -cursor[1]))
 
+    def before(self, cursor: tuple[int, int]) -> int:
+        """Where the bookmarks newer than cursor (start, id) end."""
+        return bisect_left(self.keys, (-cursor[0], -cursor[1]))
+
 
 class BookmarkIndex:
     """One fetched list of bookmarks (newest first, as SS lists them), indexed
@@ -81,17 +85,29 @@ class BookmarkIndex:
         ]
 
     def page(
-        self, cameras: list[int] | None, wanted: set[str], before: tuple[int, int] | None, limit: int
+        self,
+        cameras: list[int] | None,
+        wanted: set[str],
+        before: tuple[int, int] | None,
+        limit: int,
+        after: tuple[int, int] | None = None,
     ) -> tuple[list[Bookmark], int, bool]:
         """Up to limit bookmarks of these cameras (None: all) and kinds (none: all),
-        newest first, older than the cursor (start, id); how many there are in
-        all (cursor aside); and whether more follow this page."""
+        newest first, older than the cursor (start, id) before; or, with after,
+        oldest first, newer than that cursor. Also how many there are in all
+        (cursor aside), and whether more follow this page."""
         runs = self._selected(cameras, wanted)
-        starts = [run.after(before) for run in runs]
-        rest = sum(len(run.items) - i for run, i in zip(runs, starts, strict=True))
         # Lazily from each run's cursor: a page costs its own length, however deep.
-        older = (map(run.items.__getitem__, range(i, len(run.items))) for run, i in zip(runs, starts, strict=True))
-        page = list(islice(heapq.merge(*older, key=lambda b: (-b.start, -b.id)), limit))
+        if after is None:
+            starts = [run.after(before) for run in runs]
+            rest = sum(len(run.items) - i for run, i in zip(runs, starts, strict=True))
+            found = (map(run.items.__getitem__, range(i, len(run.items))) for run, i in zip(runs, starts, strict=True))
+            page = list(islice(heapq.merge(*found, key=lambda b: (-b.start, -b.id)), limit))
+        else:
+            ends = [run.before(after) for run in runs]
+            rest = sum(ends)
+            found = (map(run.items.__getitem__, range(i - 1, -1, -1)) for run, i in zip(runs, ends, strict=True))
+            page = list(islice(heapq.merge(*found, key=lambda b: (b.start, b.id)), limit))
         return page, sum(len(run.items) for run in runs), rest > len(page)
 
     def kind_counts(self, cameras: list[int] | None) -> list[list[Any]]:

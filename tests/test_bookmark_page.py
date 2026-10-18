@@ -16,12 +16,15 @@ from homeassistant.core import HomeAssistant
 from .conftest import T0
 
 
-def _scan(marks: list[Bookmark], cams, kinds, before, limit) -> tuple[list[Bookmark], int, bool, list[list[Any]]]:
+def _scan(marks: list[Bookmark], cams, kinds, before, limit, after=None) -> tuple[list[Bookmark], int, bool, list[list[Any]]]:
     """The event list as it was worked out before the index: every bookmark, every page."""
     shown = [b for b in marks if cams is None or b.camera_id in cams]
     wanted = {k.strip().casefold() for k in kinds if k.strip()}
     matching = [b for b in shown if not wanted or wanted & {k.casefold() for k in name_kinds(b.name)}]
-    rest = [b for b in matching if before is None or (b.start, b.id) < before]
+    if after is None:
+        rest = [b for b in matching if before is None or (b.start, b.id) < before]
+    else:
+        rest = [b for b in reversed(matching) if (b.start, b.id) > after]
     page = rest[:limit]
     counts: dict[str, int] = {}
     spellings: dict[str, dict[str, int]] = {}
@@ -58,6 +61,10 @@ def test_pages_match_a_full_scan() -> None:
         wanted_set = {k.strip().casefold() for k in wanted if k.strip()}
         assert index.page(cams, wanted_set, before, limit) == (page, total, more)
         assert index.kind_counts(cams) == chips
+        # The other way: newer than the cursor, oldest first (the next event).
+        after = before or (T0 - 1, 0)
+        page, total, more, _ = _scan(marks, cams, wanted, None, limit, after)
+        assert index.page(cams, wanted_set, None, limit, after) == (page, total, more)
     assert index.all is marks
 
 

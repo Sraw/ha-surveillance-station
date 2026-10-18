@@ -263,6 +263,9 @@ async def ws_bookmarks(hass: HomeAssistant, connection: websocket_api.ActiveConn
         # Cursor: the last bookmark of the previous page. Omitted: the newest.
         vol.Inclusive("before", "cursor"): vol.Coerce(int),
         vol.Inclusive("before_id", "cursor"): vol.Coerce(int),
+        # Or the bookmarks newer than this one instead, oldest first (the next event).
+        vol.Inclusive("after", "after_cursor"): vol.Coerce(int),
+        vol.Inclusive("after_id", "after_cursor"): vol.Coerce(int),
         vol.Optional("limit", default=30): vol.All(vol.Coerce(int), vol.Range(min=1, max=BOOKMARK_PAGE_MAX)),
         # Only bookmarks of these kinds ("Person", "Car": the parts of a name
         # like "Person, Car", ignoring case). Omitted or empty: all.
@@ -280,13 +283,16 @@ async def ws_bookmark_page(
     """
 
     async def go():
+        if "before" in msg and "after" in msg:
+            raise InvalidRequest("before and after can't be used together")
         entry_id, client = _client(hass, msg.get("entry_id"))
         cams = msg.get("camera_ids")
         manager = _manager(hass)
         index = await manager.bookmark_index(entry_id, client)
         wanted = wanted_kinds(msg.get("kinds"))
-        cursor = (msg["before"], msg["before_id"]) if "before" in msg else None
-        page, total, more = index.page(cams, wanted, cursor, msg["limit"])
+        before = (msg["before"], msg["before_id"]) if "before" in msg else None
+        after = (msg["after"], msg["after_id"]) if "after" in msg else None
+        page, total, more = index.page(cams, wanted, before, msg["limit"], after)
         # Frigate's bookmarks: Frigate's snapshot, as the notification's image.
         bridge = hass.data.get(DATA_FRIGATE, {}).get(entry_id)
 

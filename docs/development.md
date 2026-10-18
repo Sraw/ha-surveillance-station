@@ -18,7 +18,7 @@
 | `…/shared.py` | What the caches share: one job per key whose result every waiting request shares (optionally cancelled once all of them left), and an LRU map bounded by bytes |
 | `…/frigate.py` | Optional: Frigate review items (MQTT) as SS bookmarks, and a `surveillance_station_detection` event per new one (see *Frigate detections*); with a Frigate URL, the notification image and the Frigate bookmarks' thumbnails (Frigate's snapshots, `/api/surveillance_station/frigate_image/…`) |
 | `…/frigate_queue.py` | The Frigate review messages waiting for SS, one per review (fresh, replayed, deferred), kept across restarts for a day |
-| `…/websocket.py` | `surveillance_station/cameras`, `/recordings`, `/bookmarks` (a time range, for the timeline), `/bookmark_page` (newest first, cursor-paged, for the event list), `/live` (a single-use URL for a camera's stream: live, or the recordings from a time), `/vod`, `/vod_runs` (HLS, for browsers without MSE), `/timelapse_days`, `/timelapse` (a time-lapse session: one camera, one day) |
+| `…/websocket.py` | `surveillance_station/cameras`, `/recordings`, `/bookmarks` (a time range, for the timeline), `/bookmark_page` (newest first, cursor-paged, for the event list; with an `after` cursor instead, oldest first, for the next event), `/live` (a single-use URL for a camera's stream: live, or the recordings from a time), `/vod`, `/vod_runs` (HLS, for browsers without MSE), `/timelapse_days`, `/timelapse` (a time-lapse session: one camera, one day) |
 | `…/frontend/ss-timeline-card.js` | `custom:ss-timeline-card`, registered by the integration as a Lovelace resource. No dependencies |
 | `…/frontend/ss-timelapse-card.js` | `custom:ss-timelapse-card`, loaded by the timeline card (same version, no resource of its own) |
 | `…/mute.py`, `…/mute_services.py`, `…/switch.py`, `…/device.py`, `…/event.py`, `…/sensor.py` | Muting notifications (see *Frigate detections*): the rules and what they cover (`MuteRules.coverage`, which the switches show), the mute/unmute actions and the notification's buttons, the switches; the cameras' devices (by SS id; `device.py` also moves 0.22's key-named switches and rules to ids), each camera's detection event and "muted until" sensor |
@@ -147,6 +147,8 @@ the card were verified against a live HA 2026.9 + SS setup:
   its first frame; Live, a past time, Live again before anything landed);
   notification deep links; grid / one-camera modes and the overlay menu;
   the event list beside and under the video, kind chips, smart search;
+  the control row fitting from 340 px to desktop widths (the ⋮ menu on
+  narrow ones) and previous / next event (`controls.mjs`);
   audio the browser refuses; the snapshot button (a JPEG of one camera, of the grid; the
   rig's Chrome sometimes loses the page reading a 4K frame back, so `snapshot.mjs` retries a scenario); the time-lapse card (first frame, seeks, veil,
   zoom, pan and skips, also on a phone).

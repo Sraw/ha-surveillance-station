@@ -86,7 +86,8 @@ You can also use the card without Frigate, as a live and recorded viewer for SS.
 - **Snapshots**: one button saves the picture on screen — a camera's frame,
   or the whole grid — as a JPEG, live or in playback.
 - **Events**: SS bookmarks are pins on the timeline and a list with
-  thumbnails, filterable by kind (Person, Car, Animal, …). Tap one to play it.
+  thumbnails, filterable by kind (Person, Car, Animal, …). Tap one to play it,
+  or step to the previous / next one.
 - **Frigate detections** (optional): each Frigate review becomes an SS
   bookmark, visible in HA, DS cam and the SS client, and fires an event for
   notifications. A ready-made blueprint sends a phone notification with

@@ -330,7 +330,15 @@ async def test_bookmark_page(
     only6 = (await ws.receive_json())["result"]
     assert ([b["id"] for b in only6["bookmarks"]], only6["total"]) == ([2, 1], 2)
 
-    for bad in ({"limit": 1000}, {"before": T0}):
+    # The next event: newer than a bookmark, oldest first.
+    await ws.send_json_auto_id(
+        {"type": "surveillance_station/bookmark_page", "limit": 1, "after": last["start"], "after_id": last["id"]}
+    )
+    after = (await ws.receive_json())["result"]
+    assert ([b["id"] for b in after["bookmarks"]], after["more"]) == ([3], False)
+
+    both = {"before": T0, "before_id": 1, "after": T0, "after_id": 1}
+    for bad in ({"limit": 1000}, {"before": T0}, {"after": T0}, both):
         await ws.send_json_auto_id({"type": "surveillance_station/bookmark_page", **bad})
         assert (await ws.receive_json())["error"]["code"] == "invalid_format"
 
